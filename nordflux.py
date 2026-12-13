@@ -7,6 +7,7 @@ import logging
 import aiohttp
 from influxdb import InfluxDBClient, SeriesHelper
 from pynordpool import Currency, NordPoolClient
+from pynordpool.exceptions import NordPoolEmptyResponseError
 
 DEFAULT_CONF_FILENAME = "nordflux.json"
 AREAS = ["SE1", "SE2", "SE3", "SE4"]
@@ -40,6 +41,8 @@ async def nordflux(
         )
     except json.JSONDecodeError:
         logging.warning("No datapoints for %s", delivery_period_datetime)
+        return
+    except NordPoolEmptyResponseError:
         return
 
     has_datapoints = False
