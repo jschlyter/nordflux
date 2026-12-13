@@ -6,7 +6,7 @@ authors = [{name="Jakob Schlyter", email = "jakob@kirei.se"}]
 requires-python = ">=3.13,<4.0"
 dependencies = [
     "influxdb>=5.3.2",
-    "pynordpool>=0.3.1",
+    "pynordpool>=0.4.0",
 ]
 
 [dependency-groups]
