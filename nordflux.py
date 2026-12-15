@@ -14,6 +14,8 @@ AREAS = ["SE1", "SE2", "SE3", "SE4"]
 
 CURRENCY = Currency.SEK
 
+ELPRISET_BASE_URL = "https://www.elprisetjustnu.se"
+
 
 class NordpoolSeriesHelper(SeriesHelper):
     class Meta:
@@ -66,6 +68,42 @@ async def nordflux(
         print(NordpoolSeriesHelper._json_body_())
 
 
+async def backfill(
+    session: aiohttp.ClientSession,
+    influx_client: InfluxDBClient | None,
+    start_date: datetime.date,
+) -> None:
+    """Backfill data from 'Elpriset Just Nu' and submit to InfluxDB"""
+
+    has_datapoints = False
+
+    for area in AREAS:
+        url = f"{ELPRISET_BASE_URL}/api/v1/prices/2026/{start_date.month:02}-{start_date.day:02}_{area}.json"
+
+        logging.debug("Fetching URL: %s", url)
+        res = await session.get(url)
+        res.raise_for_status()
+
+        for entry in await res.json():
+            NordpoolSeriesHelper(
+                time=datetime.datetime.fromisoformat(entry["time_start"]).astimezone(
+                    datetime.UTC
+                ),
+                area=area,
+                currency="SEK",
+                cost=float(entry["SEK_per_kWh"] * 1000),
+            )
+            has_datapoints = True
+
+    if influx_client is not None:
+        if has_datapoints:
+            NordpoolSeriesHelper.commit(client=influx_client)
+        else:
+            logging.warning("No datapoints for %s", start_date)
+    else:
+        print(NordpoolSeriesHelper._json_body_())
+
+
 async def async_main() -> None:
     """Main function"""
 
@@ -100,6 +138,12 @@ async def async_main() -> None:
         type=int,
         default=0,
         required=False,
+    )
+    parser.add_argument(
+        "--backfill",
+        dest="backfill",
+        action="store_true",
+        help="Backfill mode (fetch historical data)",
     )
     parser.add_argument(
         "--test",
@@ -150,11 +194,18 @@ async def async_main() -> None:
         d = begin_date
         while d <= end_date:
             logging.debug("Processing %s", d)
-            await nordflux(
-                nordpool_client=nordpool_client,
-                influx_client=influx_client,
-                start_date=d,
-            )
+            if args.backfill:
+                await backfill(
+                    session=session,
+                    influx_client=influx_client,
+                    start_date=d,
+                )
+            else:
+                await nordflux(
+                    nordpool_client=nordpool_client,
+                    influx_client=influx_client,
+                    start_date=d,
+                )
             d += datetime.timedelta(days=1)
             if d < end_date:
                 await asyncio.sleep(args.wait)
